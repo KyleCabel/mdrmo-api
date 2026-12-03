@@ -11,11 +11,12 @@ try {
     $offset = filter_var($_GET['offset'] ?? 0, FILTER_VALIDATE_INT);
     $offset = max(0, $offset ?: 0);
     $pdo = db_connection();
-    $stmt = $pdo->prepare('SELECT id, emergency_type, description, persons_affected, latitude, longitude, gps_accuracy, created_at FROM incidents ORDER BY created_at DESC LIMIT :limit OFFSET :offset');
+    $stmt = $pdo->prepare('SELECT incident_id AS id, emergency_type, description, persons_affected, latitude, longitude, gps_accuracy, reported_at AS created_at, photo_path AS photo_url, status FROM emergency_incidents ORDER BY reported_at DESC LIMIT :limit OFFSET :offset');
     $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
-    json_response(['success' => true, 'count' => $stmt->rowCount(), 'incidents' => $stmt->fetchAll()]);
+    $incidents = $stmt->fetchAll();
+    json_response(['success' => true, 'count' => count($incidents), 'incidents' => $incidents]);
 } catch (Throwable $e) {
     error_log('Incident list failed: ' . $e->getMessage());
     json_response(['success' => false, 'message' => 'Unable to retrieve incident reports.'], 500);
