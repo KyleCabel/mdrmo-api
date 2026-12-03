@@ -69,7 +69,11 @@ function upload_incident_photo(array $photo): array
         'timestamp' => (string)$timestamp,
     ];
     ksort($params);
-    $signatureBase = http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    $signatureParts = [];
+    foreach ($params as $key => $value) {
+        $signatureParts[] = $key . '=' . $value;
+    }
+    $signatureBase = implode('&', $signatureParts);
     $signature = sha1($signatureBase . $apiSecret);
 
     $postFields = [
