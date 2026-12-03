@@ -159,19 +159,17 @@ try {
 
     $pdo = db_connection();
 
-    // Add photo metadata columns safely for existing databases.
-    $pdo->exec('ALTER TABLE incidents ADD COLUMN IF NOT EXISTS photo_url TEXT');
-    $pdo->exec('ALTER TABLE incidents ADD COLUMN IF NOT EXISTS photo_public_id TEXT');
-
+    // Use the existing emergency_incidents table in the Render database.
+    // Its geom column uses PostGIS geometry (not geography).
     $sql = <<<'SQL'
-        INSERT INTO incidents
+        INSERT INTO emergency_incidents
             (emergency_type, description, persons_affected, latitude, longitude,
-             gps_accuracy, location, photo_url, photo_public_id)
+             gps_accuracy, photo_path, geom)
         VALUES
             (:type, :description, :persons, :latitude, :longitude, :accuracy,
-             ST_SetSRID(ST_MakePoint(:point_longitude, :point_latitude), 4326)::geography,
-             :photo_url, :photo_public_id)
-        RETURNING id, created_at, photo_url
+             :photo_path,
+             ST_SetSRID(ST_MakePoint(:point_longitude, :point_latitude), 4326))
+        RETURNING incident_id, reported_at, photo_path, status
     SQL;
 
     $stmt = $pdo->prepare($sql);
@@ -184,15 +182,14 @@ try {
         ':accuracy' => (float)$accuracyRaw,
         ':point_longitude' => $longitude,
         ':point_latitude' => $latitude,
-        ':photo_url' => $photoUrl,
-        ':photo_public_id' => $photoPublicId,
+        ':photo_path' => $photoUrl,
     ]);
 
     $incident = $stmt->fetch();
     json_response([
         'success' => true,
         'message' => 'Emergency report received.',
-        'incident_id' => $incident['id'] ?? null,
+        'incident_id' => $incident['incident_id'] ?? null,
         'incident' => $incident,
     ], 201);
 } catch (Throwable $e) {
