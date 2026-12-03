@@ -280,7 +280,8 @@ try {
         $transitions = [
             'reported' => ['under_assessment'],
             'under_assessment' => ['verified'],
-            'verified' => ['en_route'],
+            'verified' => [],
+            'dispatched' => ['en_route'],
             'en_route' => ['resolved'],
             'resolved' => ['closed'],
         ];
