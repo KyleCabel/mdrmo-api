@@ -4,10 +4,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../src/db_connection.php';
 require_once __DIR__ . '/../../src/http.php';
 
-$allowedOrigin = 'https://mdrrmo-command-2s5t.hatchable.site';
+$allowedOrigins = [
+    'https://mdrrmo-command-2s5t.hatchable.site',
+    'https://mdrrmo-command-7neu.hatchable.site',
+];
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin === $allowedOrigin) {
-    header('Access-Control-Allow-Origin: ' . $allowedOrigin);
+if (in_array($origin, $allowedOrigins, true)) {
+    header('Access-Control-Allow-Origin: ' . $origin);
     header('Vary: Origin');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
