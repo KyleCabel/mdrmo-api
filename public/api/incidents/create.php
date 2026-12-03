@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../../src/http.php';
 
 /**
  * POST /api/incidents/create.php
- * Accepts multipart/form-data. Photos are stored persistently in Cloudinary.
+ * Accepts multipart/form-data. Photos are stored in Supabase Storage.
  */
 
 handle_cors();
@@ -22,19 +22,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 }
 
 /**
- * Upload a validated image to Cloudinary using a server-side signature.
- * Cloudinary credentials must be configured as Render environment variables.
+ * Upload a validated incident image to Supabase Storage.
+ * Required Render environment variables:
+ * SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET.
  */
 function upload_incident_photo(array $photo): array
 {
-    $cloudName = trim((string)getenv('CLOUDINARY_CLOUD_NAME'));
-    $apiKey = trim((string)getenv('CLOUDINARY_API_KEY'));
-    $apiSecret = trim((string)getenv('CLOUDINARY_API_SECRET'));
+    $supabaseUrl = rtrim(trim((string)getenv('SUPABASE_URL')), '/');
+    $serviceKey = trim((string)getenv('SUPABASE_SERVICE_ROLE_KEY'));
+    $bucket = trim((string)(getenv('SUPABASE_STORAGE_BUCKET') ?: 'incident-photos'));
 
-    if ($cloudName === '' || $apiKey === '' || $apiSecret === '') {
+    if ($supabaseUrl === '' || $serviceKey === '') {
         json_response([
             'success' => false,
-            'message' => 'Photo storage is not configured yet. Add the Cloudinary environment variables in Render.'
+            'message' => 'Photo storage is not configured yet. Add the Supabase Storage environment variables in Render.'
         ], 503);
     }
 
@@ -56,40 +57,36 @@ function upload_incident_photo(array $photo): array
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mime = $finfo->file($photo['tmp_name']);
-    $allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!in_array($mime, $allowedMimes, true)) {
+    $extensions = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($extensions[$mime])) {
         json_response(['success' => false, 'message' => 'Only JPEG, PNG, and WebP photos are accepted.'], 415);
     }
 
-    $timestamp = time();
-    $publicId = 'incident_' . bin2hex(random_bytes(12));
-    $params = [
-        'folder' => 'mdrrmo/incidents',
-        'public_id' => $publicId,
-        'timestamp' => (string)$timestamp,
-    ];
-    ksort($params);
-    $signatureParts = [];
-    foreach ($params as $key => $value) {
-        $signatureParts[] = $key . '=' . $value;
+    $contents = file_get_contents($photo['tmp_name']);
+    if ($contents === false) {
+        json_response(['success' => false, 'message' => 'The uploaded photo could not be read.'], 400);
     }
-    $signatureBase = implode('&', $signatureParts);
-    $signature = sha1($signatureBase . $apiSecret);
 
-    $postFields = [
-        'file' => new CURLFile($photo['tmp_name'], $mime, basename((string)($photo['name'] ?? 'incident-photo'))),
-        'api_key' => $apiKey,
-        'timestamp' => (string)$timestamp,
-        'folder' => $params['folder'],
-        'public_id' => $publicId,
-        'signature' => $signature,
-    ];
+    $objectPath = 'incidents/' . gmdate('Y/m') . '/incident_' . bin2hex(random_bytes(12)) . '.' . $extensions[$mime];
+    $encodedPath = implode('/', array_map('rawurlencode', explode('/', $objectPath)));
+    $encodedBucket = rawurlencode($bucket);
+    $uploadUrl = $supabaseUrl . '/storage/v1/object/' . $encodedBucket . '/' . $encodedPath;
 
-    $ch = curl_init('https://api.cloudinary.com/v1_1/' . rawurlencode($cloudName) . '/image/upload');
+    $ch = curl_init($uploadUrl);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $postFields,
+        CURLOPT_POSTFIELDS => $contents,
         CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $serviceKey,
+            'apikey: ' . $serviceKey,
+            'Content-Type: ' . $mime,
+            'x-upsert: false',
+        ],
         CURLOPT_CONNECTTIMEOUT => 15,
         CURLOPT_TIMEOUT => 60,
     ]);
@@ -99,19 +96,15 @@ function upload_incident_photo(array $photo): array
     curl_close($ch);
 
     if ($raw === false || $status < 200 || $status >= 300) {
-        error_log('Cloudinary upload failed. HTTP ' . $status . '; ' . $curlError . '; response: ' . (string)$raw);
-        json_response(['success' => false, 'message' => 'The photo could not be saved. Please try again.'], 502);
+        error_log('Supabase Storage upload failed. HTTP ' . $status . '; ' . $curlError . '; response: ' . (string)$raw);
+        json_response(['success' => false, 'message' => 'The photo could not be saved. Check the Supabase Storage bucket and Render settings.'], 502);
     }
 
-    $result = json_decode((string)$raw, true);
-    if (!is_array($result) || empty($result['secure_url']) || empty($result['public_id'])) {
-        error_log('Cloudinary returned an invalid upload response.');
-        json_response(['success' => false, 'message' => 'Photo storage returned an invalid response.'], 502);
-    }
+    $publicUrl = $supabaseUrl . '/storage/v1/object/public/' . $encodedBucket . '/' . $encodedPath;
 
     return [
-        'url' => (string)$result['secure_url'],
-        'public_id' => (string)$result['public_id'],
+        'url' => $publicUrl,
+        'public_id' => $objectPath,
     ];
 }
 
