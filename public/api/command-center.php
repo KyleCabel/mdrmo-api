@@ -243,6 +243,14 @@ try {
         json_response(['success' => true, 'user_id' => $id], 201);
     }
 
+    if ($action === 'assessment-history' && $method === 'GET') {
+        $incidentId = filter_var($_GET['incident_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$incidentId || $incidentId < 1) cc_fail('A valid incident id is required.', 422);
+        $stmt = $pdo->prepare('SELECT a.assessment_id, a.incident_id, a.status, a.remarks, a.created_at, u.full_name AS assessed_by_name, u.role AS assessed_by_role FROM mdrrmo_incident_assessments a JOIN mdrrmo_cc_users u ON u.user_id = a.assessed_by WHERE a.incident_id = :id ORDER BY a.created_at DESC LIMIT 100');
+        $stmt->execute([':id' => $incidentId]);
+        json_response(['success' => true, 'assessments' => $stmt->fetchAll()]);
+    }
+
     if ($action === 'dispatches' && $method === 'GET') {
         $stmt = $pdo->query("SELECT d.dispatch_id, d.incident_id, d.response_status, d.dispatch_remarks, d.dispatched_at, d.updated_at, r.team_name, r.responder_type, r.contact_information, u.full_name AS dispatched_by_name FROM mdrrmo_dispatch_records d JOIN mdrrmo_responders r ON r.responder_id = d.responder_id JOIN mdrrmo_cc_users u ON u.user_id = d.dispatched_by ORDER BY d.dispatched_at DESC LIMIT 100");
         json_response(['success' => true, 'dispatches' => $stmt->fetchAll()]);
@@ -253,12 +261,11 @@ try {
         $incidentId = filter_var($body['incident_id'] ?? null, FILTER_VALIDATE_INT);
         $next = trim((string)($body['status'] ?? ''));
         $remarks = trim((string)($body['remarks'] ?? ''));
-        $valid = ['under_assessment','verified','dispatched','en_route','resolved','closed'];
+        $valid = ['under_assessment','verified','en_route','resolved','closed'];
         if (!$incidentId || $incidentId < 1 || !in_array($next, $valid, true)) cc_fail('A valid incident and status are required.', 422);
         $roleGroups = [
             'under_assessment' => ['Administrator','Command Center Operator'],
             'verified' => ['Administrator','Command Center Operator'],
-            'dispatched' => ['Administrator','Dispatcher'],
             'en_route' => ['Administrator','Dispatcher'],
             'resolved' => ['Administrator','Dispatcher'],
             'closed' => ['Administrator','Dispatcher'],
@@ -273,12 +280,11 @@ try {
         $transitions = [
             'reported' => ['under_assessment'],
             'under_assessment' => ['verified'],
-            'verified' => ['dispatched'],
-            'dispatched' => ['en_route'],
+            'verified' => ['en_route'],
             'en_route' => ['resolved'],
             'resolved' => ['closed'],
         ];
-        if (!in_array($next, $transitions[$current] ?? [], true) && $user['role'] !== 'Administrator') {
+        if (!in_array($next, $transitions[$current] ?? [], true)) {
             $pdo->rollBack();
             cc_fail('This status change is not allowed from the current incident status.', 409);
         }
@@ -307,7 +313,7 @@ try {
         $responderStmt->execute([':id' => $responderId]);
         if (!$responderStmt->fetchColumn()) { $pdo->rollBack(); cc_fail('The selected response team is not active.', 422); }
         $normalized = strtolower(str_replace([' ','-'], '_', (string)$current));
-        if (!in_array($normalized, ['verified','reported','under_assessment'], true) && $user['role'] !== 'Administrator') {
+        if ($normalized !== 'verified') {
             $pdo->rollBack();
             cc_fail('This incident is not ready for dispatch from its current status.', 409);
         }
