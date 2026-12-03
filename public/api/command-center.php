@@ -138,9 +138,11 @@ function cc_require_role(array $user, array $roles): void
 
 try {
     $pdo = db_connection();
-    cc_schema($pdo);
     $action = trim((string)($_GET['action'] ?? ''));
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (in_array($action, ['login', 'bootstrap-status'], true)) {
+        cc_schema($pdo);
+    }
 
     if ($action === 'login' && $method === 'POST') {
         $body = cc_body();
