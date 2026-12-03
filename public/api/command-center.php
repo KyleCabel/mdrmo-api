@@ -176,6 +176,20 @@ try {
         json_response(['success' => true, 'initialized' => $count > 0, 'bootstrap_configured' => trim((string)getenv('MDRRMO_BOOTSTRAP_ADMIN_PASSWORD')) !== '']);
     }
 
+    if ($action === 'public-incidents' && $method === 'GET') {
+        // Read-only public preview: omit descriptions, exact GPS, affected-person counts and photo links.
+        $stmt = $pdo->query("SELECT incident_id AS id, emergency_type, reported_at AS created_at, status, ROUND(latitude::numeric, 2) AS latitude, ROUND(longitude::numeric, 2) AS longitude FROM emergency_incidents ORDER BY reported_at DESC LIMIT 200");
+        $incidents = $stmt->fetchAll();
+        foreach ($incidents as &$incident) {
+            $incident['description'] = 'Incident details are restricted in this public preview.';
+            $incident['persons_affected'] = null;
+            $incident['photo_url'] = null;
+            $incident['barangay'] = 'Unspecified';
+        }
+        unset($incident);
+        json_response(['success' => true, 'incidents' => $incidents]);
+    }
+
     $user = cc_current_user($pdo);
 
     if ($action === 'me' && $method === 'GET') {
